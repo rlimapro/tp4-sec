@@ -1,0 +1,27 @@
+# Python virtual environments and caches
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+
+# Segredos — NUNCA versionar (ver COMO-USAR.md, "Arquivos que não estão no repositório")
+# Chave RSA que assina o handshake do TP3 (o certificado público .crt é versionado)
+certs/server.key
+# Certificado TLS do Let's Encrypt (fullchain.pem/privkey.pem) e AC de desenvolvimento
+certs/tls/
+certs/dev-tls/
+# Qualquer chave privada ou PEM solto
+*.key
+*.pem
+# Cliente OAuth do Google (contém client_secret)
+client_secret*.json
+# Variáveis de ambiente locais
+.env
+.env.*
+
+# Editores / SO
+.idea/
+.vscode/
+.DS_Store
+*.swp
