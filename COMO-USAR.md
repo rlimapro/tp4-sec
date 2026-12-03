@@ -9,8 +9,9 @@ a seção 4 explica como obtê-los.
 - **Python 3.10 ou mais novo** (testado no 3.13), `git` e um navegador.
 - Linux ou macOS. No Windows funciona com duas diferenças:
   - ative o venv com `.venv\Scripts\activate`;
-  - o arquivo de hosts fica em `C:\Windows\System32\drivers\etc\hosts`
-    (edite como administrador).
+  - se precisar do arquivo de hosts (só na variante de rede local, seção 4),
+    ele fica em `C:\Windows\System32\drivers\etc\hosts` (edite como
+    administrador).
 - Uma **conta Gmail cadastrada como usuário de teste** no app do Google usado
   pelo projeto (seção 4).
 - Internet: o cliente fala com o Google para logar e o servidor baixa as
@@ -68,19 +69,26 @@ Já vêm no repositório (são públicos): `certs/server.crt` e a cópia pinada
 2. Peça também que **cadastre o seu Gmail como usuário de teste** (Google Auth
    Platform → Público-alvo → Usuários de teste). Sem isso, o login falha com
    `403 access_denied`.
-3. Coloque os arquivos nos caminhos da tabela e proteja as chaves:
+3. Se recebeu o pacote `tp4-arquivos-privados.zip`, extraia-o **na raiz do
+   repositório**. Ele já contém os caminhos da tabela, e as chaves vêm com
+   permissão restrita:
 
    ```sh
-   mkdir -p certs/tls
-   # copie client_secret.json, certs/server.key, certs/tls/fullchain.pem e certs/tls/privkey.pem
-   chmod 600 client_secret.json certs/server.key certs/tls/privkey.pem
+   unzip ~/Downloads/tp4-arquivos-privados.zip   # dentro da pasta do repositório
+   git status --short                            # deve sair vazio: os arquivos são ignorados
    ```
 
-4. Faça o domínio apontar para a sua máquina (servidor e clientes no mesmo PC):
+   Se recebeu os arquivos soltos, coloque cada um no caminho da tabela e rode
+   `chmod 600 client_secret.json certs/server.key certs/tls/privkey.pem`.
 
-   ```sh
-   echo "127.0.0.1 tp4-mensageria-sec-26.duckdns.org" | sudo tee -a /etc/hosts
-   ```
+**Não é preciso editar o `/etc/hosts`.** O domínio
+`tp4-mensageria-sec-26.duckdns.org` aponta para `127.0.0.1` no DNS público, ou
+seja, em qualquer computador ele resolve para a própria máquina, onde o
+servidor está rodando. Para conferir:
+
+```sh
+python -c "import socket; print(socket.gethostbyname('tp4-mensageria-sec-26.duckdns.org'))"   # 127.0.0.1
+```
 
 Pronto: siga para a seção 5.
 
@@ -93,7 +101,9 @@ usuário de teste.
   porta no firewall (Fedora: `sudo firewall-cmd --add-port=8766/tcp`;
   Ubuntu: `sudo ufw allow 8766/tcp`). Descubra o IP local com `ip addr`
   (ex.: `192.168.0.10`).
-- **Na sua máquina:** aponte o domínio para esse IP em vez de `127.0.0.1`:
+- **Na sua máquina:** como o DNS público responde `127.0.0.1`, sobrescreva-o
+  localmente com o IP do servidor (o arquivo de hosts tem prioridade sobre o
+  DNS):
 
   ```sh
   echo "192.168.0.10 tp4-mensageria-sec-26.duckdns.org" | sudo tee -a /etc/hosts
@@ -162,7 +172,16 @@ internet.
    mkdir -p certs/tls
    sudo cp /etc/letsencrypt/live/meu-tp4.duckdns.org/{fullchain,privkey}.pem certs/tls/
    sudo chown "$USER" certs/tls/*.pem && chmod 600 certs/tls/privkey.pem
-   echo "127.0.0.1 meu-tp4.duckdns.org" | sudo tee -a /etc/hosts
+   ```
+
+6. Aponte o domínio para `127.0.0.1` no DuckDNS. Assim ele resolve para a
+   própria máquina em qualquer computador, sem editar o `/etc/hosts`, e o seu
+   IP público deixa de ficar publicado no DNS (o certificado depende do nome,
+   não do IP):
+
+   ```sh
+   curl "https://www.duckdns.org/update?domains=meu-tp4&token=SEU_TOKEN&ip=127.0.0.1"
+   dig +short A meu-tp4.duckdns.org   # 127.0.0.1
    ```
 
 Nos comandos da seção 5, troque `tp4-mensageria-sec-26.duckdns.org` pelo seu
@@ -286,7 +305,7 @@ O roteiro de cada teste, com o que observar e por que funciona, está em
 | `TLS recusado: … Hostname mismatch` | `--host`/`--server-name` diferente do nome no certificado. |
 | `TLS recusado: … unable to get local issuer certificate` | Servidor usando `cert.pem` em vez de `fullchain.pem`, ou `--cafile` usado com certificado Let's Encrypt. |
 | `TLS recusado: … certificate has expired` | O certificado atual vence em 03/03/2027; renove repetindo o certbot (B.2). |
-| `conexão falhou: … Connection refused`, ou o cliente trava ao conectar | Servidor parado, domínio ausente do hosts (ou com IP errado), ou firewall bloqueando a porta 8766. |
+| `conexão falhou: … Connection refused`, ou o cliente trava ao conectar | Servidor parado, domínio resolvendo para o IP errado (confira com `python -c "import socket; print(socket.gethostbyname('tp4-mensageria-sec-26.duckdns.org'))"`; uma linha antiga no hosts tem prioridade sobre o DNS), ou firewall bloqueando a porta 8766. |
 | `audiência inválida (aud)` | Servidor e cliente usam `client_secret.json` de apps diferentes. |
 | `ID Token antigo demais (iat)` / `ID Token emitido no futuro (iat)` | Relógio do computador errado; sincronize (NTP). |
 | `não foi possível obter as chaves públicas do Google (JWKS)` | Servidor sem acesso à internet. |

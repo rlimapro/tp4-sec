@@ -46,6 +46,9 @@ conforme o [COMO-USAR.md](COMO-USAR.md)):
 
 Certificado em uso: `tp4-mensageria-sec-26.duckdns.org`, emitido pelo
 Let's Encrypt (cadeia `YE2 → Root YE → ISRG Root X2`), válido até 03/03/2027.
+O domínio aponta para `127.0.0.1` no DNS público: em qualquer computador ele
+resolve para a própria máquina, então não é preciso editar o `/etc/hosts`
+(exceto para rodar servidor e clientes em máquinas diferentes).
 
 ## Ordem dos eventos em cada conexão (TP4 §4.1)
 

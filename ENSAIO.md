@@ -5,7 +5,7 @@ numa conexão: TLS, depois autenticação, depois E2E. Cada teste diz o que
 prova, qual ataque simula, como rodar, o que observar e por que funciona.
 
 Pré-requisito: o sistema já roda com os arquivos da seção 4 do
-[COMO-USAR.md](COMO-USAR.md) (Google, Let's Encrypt, hosts).
+[COMO-USAR.md](COMO-USAR.md) (Google e Let's Encrypt).
 
 ## Antes de começar
 
