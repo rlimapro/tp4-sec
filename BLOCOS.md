@@ -49,6 +49,17 @@ UUID qualquer", e quem estivesse na rede via quem chegava. No TP4 a portaria
 fica dentro de um corredor blindado (TLS), e na entrada há um crachá emitido
 pelo Google (ID Token), conferido pelo porteiro antes de qualquer coisa.
 
+**O que faltava no TP3 e o TP4 acrescenta (enunciado §1).** O TP3 já tinha
+confidencialidade e integridade E2E, autenticidade do servidor, sigilo
+perfeito e anti-replay. Faltavam duas coisas, e cada uma virou uma camada:
+
+| Lacuna do TP3 | Consequência | Camada do TP4 | Blocos |
+|---|---|---|---|
+| Canal TCP em claro | Quem escutava a rede via `client_id`, `pk_C`, tipos e tamanhos dos frames, quem estava conectado e quando | TLS 1.3 com certificado Let's Encrypt | 1 |
+| Usuário anônimo | `client_id` era um UUID qualquer escolhido pelo cliente; não havia identidade real, controle de acesso nem auditoria | Login Google (OIDC) validado pelo servidor + políticas | 2 e 3 |
+
+O E2E do TP3 não mudou; ele passa a rodar dentro dessas duas camadas (bloco 4).
+
 **Preparação comum (antes de começar):** servidor no ar
 (`python -m server.handshake_server --show-relay`), dois terminais de cliente
 abertos e o terminal do proxy espião pronto. Comandos completos no
@@ -66,6 +77,16 @@ servidor. Ela confere que o corredor leva mesmo a
 AC em que o sistema dela já confia (Let's Encrypt) e porque o nome confere.
 Quem observa a rede só vê registros TLS; não vê mais quem é Alice, sua chave
 pública nem os frames do protocolo.
+
+### Antes (TP3) × agora (TP4)
+
+| Aspecto | TP3 | TP4 |
+|---|---|---|
+| Canal cliente↔servidor | TCP em claro (HELLO, SERVER_HELLO e framing legíveis) | Todo o protocolo dentro de TLS 1.3 |
+| Metadados na rede | `client_id`, `pk_C`, tipos e tamanhos dos frames visíveis | Ocultos; sobram IPs, SNI, horários e tamanho dos registros TLS |
+| Autenticação do servidor | Só o certificado RSA autoassinado, pinado (cópia distribuída manualmente) | Certificado Let's Encrypt validado pela cadeia de ACs do sistema e pelo hostname; o pin do TP3 continua por cima |
+| Distribuição de confiança | Copiar `server.crt` para cada cliente | Nenhuma: a raiz ISRG Root X2 já vem no sistema |
+| Atacante ativo no caminho | Via e podia mexer nos bytes (a assinatura e o GCM só detectavam a adulteração depois) | Barrado já no handshake TLS; qualquer alteração derruba a conexão |
 
 ### O que contempla
 
@@ -174,6 +195,17 @@ Alice recebe do servidor um número de desafio (nonce). Ela vai ao balcão do
 Google (o navegador), prova quem é com a senha dela, que **nunca** passa pelo
 nosso sistema, e volta com um crachá assinado pelo Google onde está escrito o
 `sub`, o e-mail, o nome e o mesmo nonce. Esse crachá é o ID Token.
+
+### Antes (TP3) × agora (TP4)
+
+| Aspecto | TP3 | TP4 |
+|---|---|---|
+| Identidade do usuário | Nenhuma: só um UUID aleatório | Conta Google: `sub`, e-mail verificado e nome, num ID Token assinado |
+| Quem escolhe o `client_id` | O próprio cliente | O servidor, depois da autenticação (`AUTH_OK`) |
+| Senha | Não havia | Digitada só no Google; o nosso sistema nunca a vê |
+| Primeira mensagem do cliente | `HELLO` | `AUTH(id_token)`, em resposta ao `AUTH_CHALLENGE` |
+| Proteções do login | — | PKCE (código interceptado é inútil), `state` (CSRF), `nonce` vindo do servidor (token preso à conexão) |
+| O que o cliente guarda | Chaves efêmeras e tabela de peers | O mesmo, mais `auth = {id_token, email, google_sub}` |
 
 ### O que contempla
 
@@ -299,6 +331,18 @@ permitidos, bloqueios, quantas portas cada pessoa pode ocupar). Só então dá a
 Alice um número de sessão (`client_id`) e registra quem ela é. O crachá tem
 validade: quando ele vence, o porteiro acompanha Alice até a saída.
 
+### Antes (TP3) × agora (TP4)
+
+| Aspecto | TP3 | TP4 |
+|---|---|---|
+| Quem pode entrar | Qualquer programa que falasse o protocolo | Só quem apresenta um ID Token válido (assinatura via JWKS, `iss`, `aud`, `exp`, `iat`, `nonce`, `email_verified`) |
+| Tabela `sessions` | `writer`, `public_key`, `salt`, contadores | O mesmo, mais `google_sub`, `email` e `name` |
+| Controle de acesso | Só o limite global `--max-connections` | Domínios permitidos, e-mails bloqueados, sessões por usuário |
+| Anti-replay | Das mensagens (`seq_no`) | Também da credencial (nonce novo por conexão) |
+| Reconexão com o mesmo `client_id` | Substituía a sessão antiga: quem soubesse o ID de outro podia derrubá-lo | O servidor atribui o ID; um ID repetido é recusado |
+| Duração da sessão | Até desconectar | Até desconectar ou até o `exp` do ID Token |
+| Logs | `client_id` e eventos | Mais e-mail e `sub` para auditoria; nunca o token |
+
 ### O que contempla
 
 - **Troca de mensagens** (`server/auth.py`, antes do HELLO):
@@ -422,6 +466,18 @@ o interfone administrativo é montado e, quando Bruno chega, cada um recebe a
 chave pública **e o e-mail** do outro. Alice escreve `/to bruno@… oi`; o
 servidor continua sem conseguir abrir o envelope.
 
+### Antes (TP3) × agora (TP4)
+
+| Aspecto | TP3 | TP4 |
+|---|---|---|
+| `HELLO` | `client_id` escolhido pelo cliente | `client_id` do `AUTH_OK`, conferido pelo servidor |
+| `PEER_INFO` | ID, chave pública e salt do peer | O mesmo, mais o e-mail verificado do peer |
+| Enviar mensagem | `/to <id ou prefixo>` | `/to <email>` (ou ID) |
+| Fingerprints | Só os dos peers | Também o próprio, em `/whoami`, para a comparação por voz |
+| E2E (X25519, HKDF, AES-128-GCM, nonce, `seq_no`, AAD) | — | **Inalterado** |
+| O servidor lê o conteúdo? | Não | Continua não (`--show-relay` mostra só ciphertext) |
+| MITM entre peers | Limitação: o servidor poderia trocar a chave de um peer | Continua; a defesa segue sendo comparar fingerprints |
+
 ### O que contempla
 
 - **Ordem dos eventos (TP4 §4.1):** TLS → `AUTH_CHALLENGE`/`AUTH`/`AUTH_OK` →
@@ -506,7 +562,7 @@ servidor continua sem conseguir abrir o envelope.
    iguais) e leia `register_session` e `relay_e2e_frame`.
 4. Rode `python -m pytest tests/test_rendezvous.py tests/test_handshake.py tests/test_attacks.py -v`.
 5. Execute os testes 6, 7 e 8 do ENSAIO.md e acompanhe o fluxo no
-   diagrama "Bloco 4" do [MERMAID.md](MERMAID.md).
+   diagramas 8 e 9 do [MERMAID.md](MERMAID.md).
 6. Referências: TP4 §4 (ordem dos eventos) e o enunciado do TP3; RFC 5869
    (HKDF) se precisar revisar a derivação.
 
@@ -518,3 +574,75 @@ PKCE, ID Token com o nonce do servidor) → porteiro confere cada claim e a
 política → handshake do TP3 assinado → chaves E2E derivadas só por Alice e
 Bruno → relay opaco. O sistema agora tem identidade real, transporte
 protegido e o mesmo E2E de antes.
+
+---
+
+## Bastidores: como a infraestrutura foi montada (se o professor perguntar)
+
+Respostas curtas para "como vocês fizeram isso?". A Pessoa 1 responde sobre
+DNS e certificado (bloco 1); a Pessoa 2, sobre o app no Google (bloco 2).
+O passo a passo completo está no [COMO-USAR.md](COMO-USAR.md), cenário B.
+
+### App no Google Cloud (Pessoa 2)
+
+- Criamos um projeto no Google Cloud com uma conta Gmail pessoal (contas
+  institucionais costumam ser impedidas de criar projetos).
+- Em **Google Auth Platform** configuramos a tela de consentimento: público
+  **Externo**, status **Testando**. Em teste, só os e-mails cadastrados como
+  **usuários de teste** conseguem logar (até 100); os outros recebem
+  `403 access_denied`. Cadastramos as contas da dupla.
+- Não foi preciso verificação do Google nem ativar API: os escopos `openid`,
+  `email` e `profile` não são sensíveis.
+- Criamos um cliente OAuth do tipo **App para computador**, que aceita o
+  redirect em loopback (`http://127.0.0.1:<porta>`) usado pelo cliente, e
+  baixamos o `client_secret.json` (o segredo só aparece na criação).
+- O `client_id` desse app é a `aud` que o servidor exige no ID Token. O
+  `client_secret` de app desktop não é confidencial; quem protege o código de
+  autorização é o PKCE.
+
+### Domínio e DNS (Pessoa 1)
+
+- O Let's Encrypt só emite certificado para um **nome de domínio** que você
+  controla. Usamos um subdomínio gratuito do **DuckDNS**:
+  `tp4-mensageria-sec-26.duckdns.org`.
+- O DuckDNS tem uma API simples (um `curl` com o token) para mudar o IP do
+  nome e publicar registros TXT. Usamos as duas coisas.
+
+### Certificado Let's Encrypt (Pessoa 1)
+
+- Pedimos o certificado com o **certbot** usando o desafio **DNS-01**
+  (`certbot certonly --manual --preferred-challenges dns`). O certbot deu um
+  valor aleatório; publicamos esse valor num registro TXT
+  `_acme-challenge.tp4-mensageria-sec-26.duckdns.org` pela API do DuckDNS e
+  conferimos com `dig`. O Let's Encrypt consultou o DNS, viu o valor e
+  emitiu o certificado: isso prova que controlamos o domínio.
+- Escolhemos DNS-01 porque o desafio HTTP-01 exigiria um servidor público
+  com a porta 80 aberta, e o nosso roda em notebooks.
+- Resultado: `fullchain.pem` (certificado + intermediários) e `privkey.pem`,
+  chave ECDSA, válido por 90 dias (até 03/03/2027), cadeia
+  `folha → YE2 → Root YE → ISRG Root X2`. Não automatizamos a renovação
+  (com `--manual` seria preciso um script de *hook*); bastaria repetir o
+  certbot.
+
+### Por que o domínio aponta para 127.0.0.1 (Pessoa 1)
+
+- O certificado vale para um **nome**, não para um IP. O cliente precisa
+  conectar usando esse nome para que a verificação de hostname passe.
+- Apontamos o nome para `127.0.0.1` no DNS público. Assim, em qualquer
+  computador ele resolve para a própria máquina, onde o servidor roda na
+  demonstração, sem editar `/etc/hosts`. De quebra, o nosso IP residencial
+  não fica publicado.
+- Para servidor e clientes em máquinas diferentes, o `/etc/hosts` do
+  cliente sobrescreve o DNS com o IP local do servidor.
+- Isso não enfraquece nada: quem tentasse se passar pelo servidor precisaria
+  da chave privada do certificado, não só do nome.
+
+### A chave RSA do TP3 continua (qualquer um dos dois)
+
+- O par RSA do TP3 (`certs/server.key` e o `server.crt` pinado) é
+  **independente** do certificado TLS. Ele continua assinando o handshake do
+  TP3 (defesa em profundidade): mesmo que alguém obtivesse um certificado TLS
+  falso, ainda precisaria da chave RSA pinada.
+- Os segredos (`client_secret.json`, `certs/server.key`, `certs/tls/*`) não
+  vão para o GitHub (`.gitignore`); foram passados entre a dupla por canal
+  privado.
